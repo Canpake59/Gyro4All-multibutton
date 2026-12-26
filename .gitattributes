@@ -1,0 +1,3 @@
+* text=auto eol=lf
+# Applied byte for byte.
+*.patch -text

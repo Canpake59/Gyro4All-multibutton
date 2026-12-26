@@ -1,0 +1,112 @@
+# Builds each new official Gyro4All release with multi-button gyro activation and publishes it here under the same
+# version, for the manager to update from. Nothing is published when a change doesn't fit, or a build or test fails.
+name: Build new release
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Official version to build, e.g. 1.18.0 (empty = the latest)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.version }}
+        run: |
+          version="$WANTED"
+          [ -n "$version" ] || version="$(gh api repos/gfgerard/Gyro4All/releases/latest --jq .tag_name)"
+          version="${version#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a version: $version"; exit 1; }
+          have="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          build=true
+          if grep -qxF "v$version" <<< "$have"; then build=false; fi
+          echo "Official: $version, build it: $build"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: "10.0.x"
+      - name: Official source
+        run: git -c advice.detachedHead=false clone -q --branch "v$VERSION" https://github.com/gfgerard/Gyro4All src
+      - name: Add multi-button activation
+        run: bash scripts/prepare.sh src
+      - name: Build GyroLib (x64 and x86) and run its tests
+        run: bash src/tools/fetch-deps.sh
+      - name: Build Gyro4All and run its tests
+        run: bash src/tools/test-gyro4all.sh
+      - name: Build Gyro4All and run its tests (x86)
+        run: ARCH=x86 bash src/tools/test-gyro4all.sh
+      - name: Package
+        run: |
+          bash src/tools/package-only-gyro4all.sh
+          ARCH=x86 bash src/tools/package-only-gyro4all.sh
+          bash src/tools/build-manager.sh
+          bash src/tools/package-manager.sh
+      - name: Check the package
+        run: python -I scripts/check.py "src/build/release/Gyro4All-v$VERSION-manager.zip" "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: |
+            src/build/release/Gyro4All-v*.zip
+            src/build/release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: release
+          path: dist
+      - name: Publish
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          cat > notes.md <<NOTES
+          **Unofficial build** of [Gyro4All $VERSION](https://github.com/gfgerard/Gyro4All/releases/tag/v$VERSION) with several gyro activation buttons. What else is new is in the official release notes.
+
+          Built automatically from the [official source](https://github.com/gfgerard/Gyro4All/tree/v$VERSION) and [the changes in this repository](https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA). The unit tests passed; it was not tried in a game.
+          NOTES
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Gyro4All $VERSION multi-button (unofficial)" \
+            --notes-file notes.md dist/*.zip dist/SHA256SUMS.txt

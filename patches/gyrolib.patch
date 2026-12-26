@@ -1,0 +1,849 @@
+diff --git a/docs/ADVANCED_MOTION.md b/docs/ADVANCED_MOTION.md
+index 55e046e8fa0b81e6e4dea4272126ac7d3b72d39d..3007a0a6cbd4061294a8654a0377334376b975b2 100644
+--- a/docs/ADVANCED_MOTION.md
++++ b/docs/ADVANCED_MOTION.md
+@@ -60,7 +60,8 @@ it remains responsible for observing, rather than generating, game actions.
+ ## Blocking long-press actions
+ 
+ This optional filter separates a short game action from a held gyro activator.
+-With a hold activation mode, an eligible individual button and
++With a hold activation mode, an eligible individual button (or extra buttons in
++`activation.extra_buttons`; pass `eligible` for each of them) and
+ `activation.block_long_press=1`:
+ 
+ - Gyro reacts to the physical press immediately.
+diff --git a/docs/MENUS.md b/docs/MENUS.md
+index 4cb970645a8f76be0982a6e8356549a7cb4b97b2..b284e34ddd4c22c02e515c1bef979db37189e906 100644
+--- a/docs/MENUS.md
++++ b/docs/MENUS.md
+@@ -99,9 +99,16 @@ is visible only for Yaw + Roll. Stick/trigger thresholds fit beside their bindin
+ Flick's expanded options begin with Spin Duration and show thresholds only for
+ its selected input families.
+ 
++Buttons may hold several buttons: `activation.button` keeps one, and the hidden
++`activation.extra_buttons` row holds the others as a mask of `SDL_GamepadButton`
++bits (`1 << ordinal`); any held one counts. The supplied panel shows both as one
++multi-select Buttons list, keeping the first chosen button in `activation.button`.
++A native menu may offer only `activation.button`; inheriting either returns both
++to the parent.
++
+ Place the Block long press checkbox (`activation.block_long_press`) beside
+ Buttons. It is available only in camera views using a hold activation mode, with an eligible
+-individual button and a wired `GL_HOST_LONG_PRESS_BLOCKING`. A native menu may use
++individual or extra button and a wired `GL_HOST_LONG_PRESS_BLOCKING`. A native menu may use
+ a separate boolean row instead. [Input filtering](ADVANCED_MOTION.md#blocking-long-press-actions)
+ defines the required action hook.
+ 
+diff --git a/examples/tps/controller_actions.hpp b/examples/tps/controller_actions.hpp
+index e55b2e852ee55308c69bb91d7450156bd8448a25..a35a7a216274925f7053e197972723c9cc0c4ae2 100644
+--- a/examples/tps/controller_actions.hpp
++++ b/examples/tps/controller_actions.hpp
+@@ -17,15 +17,18 @@ public:
+             for(unsigned n=0;n<32;++n)if(held_&(1u<<n))gl_filter_event(gyro,n,GL_RELEASE,now,0,1);
+             device_=device;held_=buttons;return 0;
+         }
+-        double binding=0;
+-        const auto key="context."+std::to_string(gl_get_active_gameplay_context(gyro))+".activation.button";
+-        gl_setting_get(gyro,key.c_str(),&binding);
++        double binding=0,extra=0;
++        const auto view="context."+std::to_string(gl_get_active_gameplay_context(gyro));
++        gl_setting_get(gyro,(view+".activation.button").c_str(),&binding);
++        gl_setting_get(gyro,(view+".activation.extra_buttons").c_str(),&extra);
++        uint32_t bindings=static_cast<uint32_t>(extra);
++        if(binding>=1&&binding<=32)bindings|=1u<<(static_cast<uint32_t>(binding)-1);
+         uint32_t actions=0;
+         for(unsigned n=0;n<32;++n){
+             const uint32_t bit=1u<<n;const bool down=(buttons&bit)!=0,was_down=(held_&bit)!=0;
+             if(!down&&!was_down)continue;
+             const auto event=down?(was_down?GL_REPEAT:GL_PRESS):GL_RELEASE;
+-            const auto result=gl_filter_event(gyro,n,event,now,binding==double(n+1),native_hold);
++            const auto result=gl_filter_event(gyro,n,event,now,(bindings&bit)!=0,native_hold);
+             if(result==GL_EMIT_TAP||(result==GL_FORWARD&&event==GL_PRESS))actions|=bit;
+         }
+         held_=buttons;return actions;
+diff --git a/localization/de.json b/localization/de.json
+index ca3a1f59e81142e3070722d2e4499c07cd156f56..edf246f56610f55b3bb5c9541dcdbd2799a5debd 100644
+--- a/localization/de.json
++++ b/localization/de.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "Eine Seite genügt.",
+   "choice.side.both": "Beide Seiten gleichzeitig verwenden.",
+   "choice.button.on": "Diese Taste zur Gyro-Steuerung verwenden.",
+-  "description.GyroButton": "Taste zur Steuerung des Gyros.",
++  "description.GyroButton": "Tasten zur Steuerung des Gyros. Mehrere wählbar: jede gehaltene zählt.",
++  "GyroExtraButtons": "WEITERE TASTEN",
++  "description.GyroExtraButtons": "Weitere Tasten zur Steuerung des Gyros, in der Tastenliste gewählt.",
+   "description.GyroTouchpad": "Steuere das Gyro durch Berühren des Touchpads.",
+   "description.GyroStickSensor": "Steuere das Gyro, indem du einen Finger auf den Stick legst, ohne zu klicken.",
+   "description.GyroGripSensor": "Steuere das Gyro durch Berühren des Griffs.",
+diff --git a/localization/en.json b/localization/en.json
+index 09de7f1fb334a63ada04ce533a0875d8d6f79f55..b7f8b9624a638daa47be04a9511edc2257a7a29d 100644
+--- a/localization/en.json
++++ b/localization/en.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "Either side is enough.",
+   "choice.side.both": "Use both sides at the same time.",
+   "choice.button.on": "Use this button to control the gyro.",
+-  "description.GyroButton": "Button used to control the gyro.",
++  "description.GyroButton": "Buttons that control the gyro. Pick several: holding any of them counts.",
++  "GyroExtraButtons": "MORE BUTTONS",
++  "description.GyroExtraButtons": "More buttons that control the gyro, chosen in the Buttons list.",
+   "description.GyroTouchpad": "Control the gyro by touching the touchpad.",
+   "description.GyroStickSensor": "Control the gyro by resting a finger on the stick, without clicking.",
+   "description.GyroGripSensor": "Control the gyro by touching the grip.",
+diff --git a/localization/es.json b/localization/es.json
+index 87d158dd3070b158fe7642766fc26f0c98532530..d17ef56b9893d60ed193e3facaee79454c457198 100644
+--- a/localization/es.json
++++ b/localization/es.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "Basta con uno de los lados.",
+   "choice.side.both": "Usa ambos lados a la vez.",
+   "choice.button.on": "Usa este botón para controlar el giroscopio.",
+-  "description.GyroButton": "Botón que controla el giroscopio.",
++  "description.GyroButton": "Botones que controlan el giroscopio. Puedes elegir varios: cualquiera de ellos sirve.",
++  "GyroExtraButtons": "MÁS BOTONES",
++  "description.GyroExtraButtons": "Más botones que controlan el giroscopio, elegidos en la lista de botones.",
+   "description.GyroTouchpad": "Controla el giroscopio tocando el panel táctil.",
+   "description.GyroStickSensor": "Controla el giroscopio apoyando un dedo en el stick, sin hacer clic.",
+   "description.GyroGripSensor": "Controla el giroscopio tocando la empuñadura.",
+diff --git a/localization/fr.json b/localization/fr.json
+index 38a5a54c5fc732067260f52d4c755bff6ecacbd0..d65536bddb9a1dc78bac143df8c96e49ee665c84 100644
+--- a/localization/fr.json
++++ b/localization/fr.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "Un seul côté suffit.",
+   "choice.side.both": "Utilisez les deux côtés en même temps.",
+   "choice.button.on": "Utilisez ce bouton pour contrôler le gyro.",
+-  "description.GyroButton": "Bouton utilisé pour contrôler le gyro.",
++  "description.GyroButton": "Boutons qui contrôlent le gyro. Vous pouvez en choisir plusieurs : n'importe lequel suffit.",
++  "GyroExtraButtons": "AUTRES BOUTONS",
++  "description.GyroExtraButtons": "Autres boutons qui contrôlent le gyro, choisis dans la liste des boutons.",
+   "description.GyroTouchpad": "Contrôlez le gyro en touchant le pavé tactile.",
+   "description.GyroStickSensor": "Contrôlez le gyro en posant un doigt sur le stick, sans cliquer.",
+   "description.GyroGripSensor": "Contrôlez le gyro en touchant la poignée.",
+diff --git a/localization/it.json b/localization/it.json
+index 0775cd6505f7bf18529bb8424a4fb28e3a4b7e95..4079214cd570071fccfea569cd25888e0b539be1 100644
+--- a/localization/it.json
++++ b/localization/it.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "Basta uno dei due lati.",
+   "choice.side.both": "Usa entrambi i lati insieme.",
+   "choice.button.on": "Usa questo pulsante per controllare il giroscopio.",
+-  "description.GyroButton": "Pulsante che controlla il giroscopio.",
++  "description.GyroButton": "Pulsanti che controllano il giroscopio. Puoi sceglierne più di uno: basta uno qualsiasi.",
++  "GyroExtraButtons": "ALTRI PULSANTI",
++  "description.GyroExtraButtons": "Altri pulsanti che controllano il giroscopio, scelti nell'elenco dei pulsanti.",
+   "description.GyroTouchpad": "Controlla il giroscopio toccando il touchpad.",
+   "description.GyroStickSensor": "Controlla il giroscopio appoggiando un dito sullo stick, senza premere.",
+   "description.GyroGripSensor": "Controlla il giroscopio toccando l'impugnatura.",
+diff --git a/localization/pt.json b/localization/pt.json
+index 4d78d551fd5e8f0f9f50ebc27f51e76f526ed8e9..c75e34813b1d8d2b29e70c58a1c5c7c7f1132b6e 100644
+--- a/localization/pt.json
++++ b/localization/pt.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "Basta um dos lados.",
+   "choice.side.both": "Usa os dois lados ao mesmo tempo.",
+   "choice.button.on": "Usa este botão para controlar o giroscópio.",
+-  "description.GyroButton": "Botão usado para controlar o giroscópio.",
++  "description.GyroButton": "Botões usados para controlar o giroscópio. Podes escolher vários: qualquer um deles serve.",
++  "GyroExtraButtons": "MAIS BOTÕES",
++  "description.GyroExtraButtons": "Mais botões que controlam o giroscópio, escolhidos na lista de botões.",
+   "description.GyroTouchpad": "Controle o giroscópio tocando no painel tátil.",
+   "description.GyroStickSensor": "Controle o giroscópio apoiando um dedo no analógico, sem clicar.",
+   "description.GyroGripSensor": "Controle o giroscópio tocando na empunhadura.",
+diff --git a/localization/ru.json b/localization/ru.json
+index 5f2949d4834575ca85b9257fe2bab2a78b88a5c6..54bd285288b10fcceea6663b84c416bdc5c87801 100644
+--- a/localization/ru.json
++++ b/localization/ru.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "Достаточно любой стороны.",
+   "choice.side.both": "Использовать обе стороны одновременно.",
+   "choice.button.on": "Использовать эту кнопку для управления гироскопом.",
+-  "description.GyroButton": "Кнопка управления гироскопом.",
++  "description.GyroButton": "Кнопки управления гироскопом. Можно выбрать несколько: подойдёт любая из них.",
++  "GyroExtraButtons": "ДОПОЛНИТЕЛЬНЫЕ КНОПКИ",
++  "description.GyroExtraButtons": "Дополнительные кнопки управления гироскопом, выбранные в списке кнопок.",
+   "description.GyroTouchpad": "Управляйте гироскопом касанием тачпада.",
+   "description.GyroStickSensor": "Управляйте гироскопом, положив палец на стик, без нажатия.",
+   "description.GyroGripSensor": "Управляйте гироскопом касанием рукоятки.",
+diff --git a/localization/zh-CN.json b/localization/zh-CN.json
+index 53d8d29ab807686ee9850256daa32074242a8965..29fec4767f81e50e5ee8bee11f1906ebbb802692 100644
+--- a/localization/zh-CN.json
++++ b/localization/zh-CN.json
+@@ -53,7 +53,9 @@
+   "choice.side.either": "任意一侧即可。",
+   "choice.side.both": "需要同时使用两侧。",
+   "choice.button.on": "用此按键控制陀螺仪。",
+-  "description.GyroButton": "用来控制陀螺仪的按键。",
++  "description.GyroButton": "用来控制陀螺仪的按键。可选多个：按住任意一个即可。",
++  "GyroExtraButtons": "更多按键",
++  "description.GyroExtraButtons": "在按键列表中选择的其他陀螺仪控制按键。",
+   "description.GyroTouchpad": "触摸触摸板来控制陀螺仪。",
+   "description.GyroStickSensor": "把手指放在摇杆上来控制陀螺仪，无需按下。",
+   "description.GyroGripSensor": "触摸握把来控制陀螺仪。",
+diff --git a/src/contexts.cpp b/src/contexts.cpp
+index a9ea9362093a3d2667f14d061496cc601ff2b9bb..5e211a6e1ec970c5a85032ad84b596ebf5166794 100644
+--- a/src/contexts.cpp
++++ b/src/contexts.cpp
+@@ -46,6 +46,10 @@ Settings gl_context::device_settings(uint32_t id) const {
+         return left&&right?value:left?double(pair[0]+1):right?double(pair[1]+1):0;
+     };
+     result[Button]=button(result[Button]);result[RecenterButton]=button(result[RecenterButton]);
++    // Extra buttons this device lacks, or that are its touch contacts, are left out here only (the saved mask stays).
++    uint32_t extra=static_cast<uint32_t>(result[ExtraButtons])&caps.buttons;
++    for(unsigned bit=0;bit<32;++bit)if((extra&(1u<<bit))&&button_contact(bit).family)extra&=~(1u<<bit);
++    result[ExtraButtons]=extra;
+     // A contact alias belongs to this device only. Never rewrite the stored
+     // binding: the same normalized button can be physical on the next device.
+     const auto binding=static_cast<uint32_t>(result[Button]);
+diff --git a/src/core.cpp b/src/core.cpp
+index b32e30d79f8a26030f7944299aeb74565dc8b73e..e9ac8fdafeee7acbcd79de39fe2e83df06ed8383 100644
+--- a/src/core.cpp
++++ b/src/core.cpp
+@@ -529,7 +529,7 @@ int32_t GL_CALL gl_update(gl_context* c,uint64_t now,const gl_host_state* host,g
+     auto& toggle=c->toggle; // one live toggle state shared by every view using Toggle
+     auto& previous_activation=profile?c->gameplay_contexts.at(profile).activation_previous:c->activation_previous;
+     unsigned button=static_cast<unsigned>(v[Button]);
+-    bool held=button_matches(controls.buttons,button);
++    bool held=button_matches(controls.buttons,button)||(controls.buttons&static_cast<uint32_t>(v[ExtraButtons]))!=0;
+     held|=side_held(controls.touchpads,static_cast<int>(v[Touchpad]));
+     held|=side_held(controls.stick_touch,static_cast<int>(v[StickTouch]));
+     held|=side_held(controls.grip_touch,static_cast<int>(v[GripTouch]));
+@@ -735,7 +735,7 @@ int32_t GL_CALL gl_filter_event(gl_context* c,uint32_t key,uint32_t event,uint64
+     // querying hardware freshness at the previous frame's timestamp here.
+     const auto settings=c->effective_settings(profile);
+     const bool hold=settings[Activation]==double(GL_HOLD)||settings[Activation]==double(GL_HOLD_DISABLE);
+-    return c->long_press_blockers[key].event(event,now,eligible&&settings[Button]>0&&settings[BlockLongPress]&&hold&&safe&&
++    return c->long_press_blockers[key].event(event,now,eligible&&(settings[Button]>0||settings[ExtraButtons]>0)&&settings[BlockLongPress]&&hold&&safe&&
+         (c->host_capabilities&GL_HOST_LONG_PRESS_BLOCKING),native_hold||c->host.suspend_long_press_blocking);
+ }
+ void GL_CALL gl_set_panel_open(gl_context* c,uint32_t open) {if(c){
+diff --git a/src/detail/settings.def b/src/detail/settings.def
+index eb13ba69c3ee28c68784e557c009c36f0c1c617d..2d6581b34584a78e6a2cbe31a9837aed5eeda5a1 100644
+--- a/src/detail/settings.def
++++ b/src/detail/settings.def
+@@ -66,3 +66,6 @@ GL_SETTING(GyroDeadzone,"gyro.speed_deadzone_dps","GyroDeadzone",GL_SETTING_NUMB
+ GL_SETTING(DampingTrigger,"gyro.trigger_damping","DampingTrigger",GL_SETTING_ENUM,0,0,3,1,"")
+ GL_SETTING(DampingMode,"gyro.trigger_damping_mode","DampingMode",GL_SETTING_ENUM,0,0,2,1,"")
+ GL_SETTING(DampingAmount,"gyro.trigger_damping_percent","DampingAmount",GL_SETTING_NUMBER,50,0,100,5,"%")
++// More buttons that control the gyro like activation.button (any held one counts): a mask of SDL_GamepadButton bits,
++// 1 << ordinal. Hidden as a row: the panel edits it inside the Buttons list.
++GL_SETTING(ExtraButtons,"activation.extra_buttons","GyroExtraButtons",GL_SETTING_NUMBER,0,0,4294967295.,1,"")
+diff --git a/src/inheritance.cpp b/src/inheritance.cpp
+index 743dbe5261f24799dc9e350adc4a2b7aa77afa82..f18b22aaf0c006db693976775c09deb31fc3692f 100644
+--- a/src/inheritance.cpp
++++ b/src/inheritance.cpp
+@@ -60,7 +60,7 @@ void gl_context::profiles_changed(const Profiles& previous){
+             if(id==active_view){
+                 if(auto* e=endpoint(active))e->motion.delivery.clear();
+                 if(f==RecenterButton)recenter_primed=false;
+-                if(f==Activation||(f>=Button&&f<=BlockLongPress)||f==Trigger||f==TriggerThreshold)reset_controls=true;
++                if(f==Activation||(f>=Button&&f<=BlockLongPress)||f==Trigger||f==TriggerThreshold||f==ExtraButtons)reset_controls=true;
+             }
+         }
+     }
+@@ -114,6 +114,8 @@ int32_t GL_CALL gl_setting_inherit(gl_context* c,const char* key)try{
+     auto link=c->profile_links.find(view);if(link==c->profile_links.end())return GL_UNAVAILABLE;
+     const auto before=c->profile_snapshot();auto& mask=link->second.overrides;mask.reset(field);
+     if(field==Acceleration)for(int f=FastSensX;f<=FastSpeed;++f)mask.reset(f);
++    // The Buttons list edits both bindings together: they return to the parent together.
++    if(field==Button||field==ExtraButtons){mask.reset(Button);mask.reset(ExtraButtons);}
+     if(field>=FastSensX&&field<=FastSpeed&&c->context_settings.at(view)[Acceleration]==4){
+         bool any=false;for(int f=FastSensX;f<=FastSpeed;++f)any|=mask[f];if(!any)mask.reset(Acceleration);
+     }
+diff --git a/src/localization.cpp b/src/localization.cpp
+index cc1eebe32c6ef44e5842db6223f995f6f13dbb06..74a1c7efa3038ae609f9a187ea888913a57bf351 100644
+--- a/src/localization.cpp
++++ b/src/localization.cpp
+@@ -38,6 +38,7 @@ static constexpr Text texts[] = {
+ {"de","GyroButton","TASTEN"},
+ {"de","GyroDeadzone","TOTZONE DER GYROGESCHWINDIGKEIT"},
+ {"de","GyroEnabled","GYROSKOP"},
++{"de","GyroExtraButtons","WEITERE TASTEN"},
+ {"de","GyroGripSensor","GRIFFSENSOR"},
+ {"de","GyroSpace","GYRO-BEZUGSRAUM"},
+ {"de","GyroStick","STICK"},
+@@ -219,9 +220,10 @@ static constexpr Text texts[] = {
+ {"de","description.FlickStickInner","Den Stick so nahe zur Mitte bringen, um eine neue Drehung zu ermöglichen."},
+ {"de","description.FlickStickOuter","Abstand zur Mitte, ab dem eine Drehung beginnt."},
+ {"de","description.FlickStyle","Anfangsdrehung, Kreisdrehung oder beides wählen."},
+-{"de","description.GyroButton","Taste zur Steuerung des Gyros."},
++{"de","description.GyroButton","Tasten zur Steuerung des Gyros. Mehrere wählbar: jede gehaltene zählt."},
+ {"de","description.GyroDeadzone","Stoppt Kamera- oder Cursorbewegungen bis einschließlich dieser Gyrogeschwindigkeit. Null deaktiviert die Totzone."},
+ {"de","description.GyroEnabled","Steuere Kamera oder Cursor, indem du den Controller drehst."},
++{"de","description.GyroExtraButtons","Weitere Tasten zur Steuerung des Gyros, in der Tastenliste gewählt."},
+ {"de","description.GyroGripSensor","Steuere das Gyro durch Berühren des Griffs."},
+ {"de","description.GyroSpace","Controllerbewegungen, die die Kamera drehen."},
+ {"de","description.GyroStick","Steuere das Gyro durch Neigen des Sticks."},
+@@ -388,6 +390,7 @@ static constexpr Text texts[] = {
+ {"en","GyroButton","BUTTONS"},
+ {"en","GyroDeadzone","GYRO SPEED DEADZONE"},
+ {"en","GyroEnabled","GYROSCOPE"},
++{"en","GyroExtraButtons","MORE BUTTONS"},
+ {"en","GyroGripSensor","GRIP SENSOR"},
+ {"en","GyroSpace","GYRO SPACE"},
+ {"en","GyroStick","STICK"},
+@@ -569,9 +572,10 @@ static constexpr Text texts[] = {
+ {"en","description.FlickStickInner","Return this close to the centre to allow another pivot."},
+ {"en","description.FlickStickOuter","Distance from the centre needed to start a pivot."},
+ {"en","description.FlickStyle","Choose an initial pivot, circular turning, or both."},
+-{"en","description.GyroButton","Button used to control the gyro."},
++{"en","description.GyroButton","Buttons that control the gyro. Pick several: holding any of them counts."},
+ {"en","description.GyroDeadzone","Stops camera or cursor movement at or below this gyro speed. Zero disables the deadzone."},
+ {"en","description.GyroEnabled","Control the camera or cursor by turning the controller."},
++{"en","description.GyroExtraButtons","More buttons that control the gyro, chosen in the Buttons list."},
+ {"en","description.GyroGripSensor","Control the gyro by touching the grip."},
+ {"en","description.GyroSpace","Which controller movements turn the camera."},
+ {"en","description.GyroStick","Control the gyro by tilting the stick."},
+@@ -738,6 +742,7 @@ static constexpr Text texts[] = {
+ {"es","GyroButton","BOTONES"},
+ {"es","GyroDeadzone","ZONA MUERTA DE VELOCIDAD DEL GIROSCOPIO"},
+ {"es","GyroEnabled","GIROSCOPIO"},
++{"es","GyroExtraButtons","MÁS BOTONES"},
+ {"es","GyroGripSensor","SENSOR DE AGARRE"},
+ {"es","GyroSpace","ESPACIO DEL GIROSCOPIO"},
+ {"es","GyroStick","STICK"},
+@@ -919,9 +924,10 @@ static constexpr Text texts[] = {
+ {"es","description.FlickStickInner","Acerca el stick al centro hasta esta distancia para permitir otro giro."},
+ {"es","description.FlickStickOuter","Distancia del centro necesaria para iniciar un giro."},
+ {"es","description.FlickStyle","Elige giro inicial, rotación circular o ambos."},
+-{"es","description.GyroButton","Botón que controla el giroscopio."},
++{"es","description.GyroButton","Botones que controlan el giroscopio. Puedes elegir varios: cualquiera de ellos sirve."},
+ {"es","description.GyroDeadzone","Detiene la cámara o el cursor si la velocidad del giroscopio no supera este valor. Cero desactiva la zona muerta."},
+ {"es","description.GyroEnabled","Controla la cámara o el cursor girando el mando."},
++{"es","description.GyroExtraButtons","Más botones que controlan el giroscopio, elegidos en la lista de botones."},
+ {"es","description.GyroGripSensor","Controla el giroscopio tocando la empuñadura."},
+ {"es","description.GyroSpace","Movimientos del mando que orientan la cámara."},
+ {"es","description.GyroStick","Controla el giroscopio inclinando el stick."},
+@@ -1088,6 +1094,7 @@ static constexpr Text texts[] = {
+ {"fr","GyroButton","BOUTONS"},
+ {"fr","GyroDeadzone","ZONE MORTE DE VITESSE GYRO"},
+ {"fr","GyroEnabled","GYROSCOPE"},
++{"fr","GyroExtraButtons","AUTRES BOUTONS"},
+ {"fr","GyroGripSensor","CAPTEUR DE POIGNÉE"},
+ {"fr","GyroSpace","REPÈRE DU GYROSCOPE"},
+ {"fr","GyroStick","STICK"},
+@@ -1269,9 +1276,10 @@ static constexpr Text texts[] = {
+ {"fr","description.FlickStickInner","Ramenez le stick près du centre pour permettre un nouveau pivot."},
+ {"fr","description.FlickStickOuter","Distance du centre nécessaire pour commencer un pivot."},
+ {"fr","description.FlickStyle","Choisissez le pivot initial, la rotation circulaire ou les deux."},
+-{"fr","description.GyroButton","Bouton utilisé pour contrôler le gyro."},
++{"fr","description.GyroButton","Boutons qui contrôlent le gyro. Vous pouvez en choisir plusieurs : n'importe lequel suffit."},
+ {"fr","description.GyroDeadzone","Bloque les mouvements de caméra ou de curseur à cette vitesse gyro ou en dessous. Zéro désactive la zone morte."},
+ {"fr","description.GyroEnabled","Contrôlez la caméra ou le curseur en tournant la manette."},
++{"fr","description.GyroExtraButtons","Autres boutons qui contrôlent le gyro, choisis dans la liste des boutons."},
+ {"fr","description.GyroGripSensor","Contrôlez le gyro en touchant la poignée."},
+ {"fr","description.GyroSpace","Mouvements de la manette utilisés pour orienter la caméra."},
+ {"fr","description.GyroStick","Contrôlez le gyro en inclinant le stick."},
+@@ -1438,6 +1446,7 @@ static constexpr Text texts[] = {
+ {"it","GyroButton","PULSANTI"},
+ {"it","GyroDeadzone","ZONA MORTA DELLA VELOCITÀ DEL GIROSCOPIO"},
+ {"it","GyroEnabled","GIROSCOPIO"},
++{"it","GyroExtraButtons","ALTRI PULSANTI"},
+ {"it","GyroGripSensor","SENSORE IMPUGNATURA"},
+ {"it","GyroSpace","SPAZIO DEL GIROSCOPIO"},
+ {"it","GyroStick","STICK"},
+@@ -1619,9 +1628,10 @@ static constexpr Text texts[] = {
+ {"it","description.FlickStickInner","Riporta lo stick a questa distanza dal centro per consentire un nuovo scatto."},
+ {"it","description.FlickStickOuter","Distanza dal centro necessaria per iniziare uno scatto."},
+ {"it","description.FlickStyle","Scegli scatto iniziale, rotazione circolare o entrambi."},
+-{"it","description.GyroButton","Pulsante che controlla il giroscopio."},
++{"it","description.GyroButton","Pulsanti che controllano il giroscopio. Puoi sceglierne più di uno: basta uno qualsiasi."},
+ {"it","description.GyroDeadzone","Ferma la fotocamera o il cursore a questa velocità del giroscopio o al di sotto. Zero disattiva la zona morta."},
+ {"it","description.GyroEnabled","Controlla la visuale o il cursore ruotando il controller."},
++{"it","description.GyroExtraButtons","Altri pulsanti che controllano il giroscopio, scelti nell'elenco dei pulsanti."},
+ {"it","description.GyroGripSensor","Controlla il giroscopio toccando l'impugnatura."},
+ {"it","description.GyroSpace","Movimenti del controller che orientano la visuale."},
+ {"it","description.GyroStick","Controlla il giroscopio inclinando lo stick."},
+@@ -1788,6 +1798,7 @@ static constexpr Text texts[] = {
+ {"pt","GyroButton","BOTÕES"},
+ {"pt","GyroDeadzone","ZONA MORTA DA VELOCIDADE DO GIROSCÓPIO"},
+ {"pt","GyroEnabled","GIROSCÓPIO"},
++{"pt","GyroExtraButtons","MAIS BOTÕES"},
+ {"pt","GyroGripSensor","SENSOR DE EMPUNHADURA"},
+ {"pt","GyroSpace","ESPAÇO DO GIROSCÓPIO"},
+ {"pt","GyroStick","ANALÓGICO"},
+@@ -1969,9 +1980,10 @@ static constexpr Text texts[] = {
+ {"pt","description.FlickStickInner","Traga o analógico a esta distância do centro para permitir outro giro."},
+ {"pt","description.FlickStickOuter","Distância do centro necessária para iniciar um giro."},
+ {"pt","description.FlickStyle","Escolha giro inicial, rotação circular ou ambos."},
+-{"pt","description.GyroButton","Botão usado para controlar o giroscópio."},
++{"pt","description.GyroButton","Botões usados para controlar o giroscópio. Podes escolher vários: qualquer um deles serve."},
+ {"pt","description.GyroDeadzone","Para a câmera ou o cursor nesta velocidade do giroscópio ou abaixo dela. Zero desativa a zona morta."},
+ {"pt","description.GyroEnabled","Controle a câmera ou o cursor girando o controle."},
++{"pt","description.GyroExtraButtons","Mais botões que controlam o giroscópio, escolhidos na lista de botões."},
+ {"pt","description.GyroGripSensor","Controle o giroscópio tocando na empunhadura."},
+ {"pt","description.GyroSpace","Movimentos do controle que orientam a câmera."},
+ {"pt","description.GyroStick","Controle o giroscópio inclinando o analógico."},
+@@ -2138,6 +2150,7 @@ static constexpr Text texts[] = {
+ {"ru","GyroButton","КНОПКИ"},
+ {"ru","GyroDeadzone","МЁРТВАЯ ЗОНА ПО СКОРОСТИ"},
+ {"ru","GyroEnabled","ГИРОСКОП"},
++{"ru","GyroExtraButtons","ДОПОЛНИТЕЛЬНЫЕ КНОПКИ"},
+ {"ru","GyroGripSensor","СЕНСОР РУКОЯТКИ"},
+ {"ru","GyroSpace","ПРОСТРАНСТВО ГИРОСКОПА"},
+ {"ru","GyroStick","СТИК"},
+@@ -2319,9 +2332,10 @@ static constexpr Text texts[] = {
+ {"ru","description.FlickStickInner","Насколько близко к центру нужно вернуть стик, чтобы развернуться снова."},
+ {"ru","description.FlickStickOuter","Расстояние от центра, нужное для начала разворота."},
+ {"ru","description.FlickStyle","Выберите начальный разворот, круговой поворот или оба варианта."},
+-{"ru","description.GyroButton","Кнопка управления гироскопом."},
++{"ru","description.GyroButton","Кнопки управления гироскопом. Можно выбрать несколько: подойдёт любая из них."},
+ {"ru","description.GyroDeadzone","Останавливает камеру или курсор при этой скорости гироскопа и ниже. Ноль отключает мёртвую зону."},
+ {"ru","description.GyroEnabled","Управляйте камерой или курсором, поворачивая контроллер."},
++{"ru","description.GyroExtraButtons","Дополнительные кнопки управления гироскопом, выбранные в списке кнопок."},
+ {"ru","description.GyroGripSensor","Управляйте гироскопом касанием рукоятки."},
+ {"ru","description.GyroSpace","Какие движения контроллера поворачивают камеру."},
+ {"ru","description.GyroStick","Управляйте гироскопом, отклоняя стик."},
+@@ -2488,6 +2502,7 @@ static constexpr Text texts[] = {
+ {"zh-CN","GyroButton","按键"},
+ {"zh-CN","GyroDeadzone","陀螺仪速度死区"},
+ {"zh-CN","GyroEnabled","陀螺仪"},
++{"zh-CN","GyroExtraButtons","更多按键"},
+ {"zh-CN","GyroGripSensor","握把触摸感应"},
+ {"zh-CN","GyroSpace","陀螺仪空间"},
+ {"zh-CN","GyroStick","摇杆"},
+@@ -2669,9 +2684,10 @@ static constexpr Text texts[] = {
+ {"zh-CN","description.FlickStickInner","摇杆回到离中心这么近时，才能再次转身。"},
+ {"zh-CN","description.FlickStickOuter","开始转身所需的离中心距离。"},
+ {"zh-CN","description.FlickStyle","选择初始转身、画圈转动，或两者兼用。"},
+-{"zh-CN","description.GyroButton","用来控制陀螺仪的按键。"},
++{"zh-CN","description.GyroButton","用来控制陀螺仪的按键。可选多个：按住任意一个即可。"},
+ {"zh-CN","description.GyroDeadzone","陀螺仪速度不高于此值时，视角或光标不移动。设为 0 则关闭死区。"},
+ {"zh-CN","description.GyroEnabled","转动手柄来控制视角或光标。"},
++{"zh-CN","description.GyroExtraButtons","在按键列表中选择的其他陀螺仪控制按键。"},
+ {"zh-CN","description.GyroGripSensor","触摸握把来控制陀螺仪。"},
+ {"zh-CN","description.GyroSpace","手柄的哪些动作会转动视角。"},
+ {"zh-CN","description.GyroStick","推动摇杆来控制陀螺仪。"},
+diff --git a/src/panel.cpp b/src/panel.cpp
+index 814ecfc1558df75da9330c402750e3e9864ce8bf..232b59ec1d0e686cb08742f99c8e60d2c4e1a44a 100644
+--- a/src/panel.cpp
++++ b/src/panel.cpp
+@@ -50,6 +50,50 @@ static uint32_t control_group(const char* key,double value){
+     if(!std::strcmp(key,"camera.recenter_button")&&value>0)return GL_ADVANCED_RECENTER;
+     return GL_ADVANCED_NONE;
+ }
++// The Buttons list: any number of buttons, any held one controls the gyro. The first chosen button stays in
++// activation.button (long-press blocking and hosts that read one binding); the others are activation.extra_buttons.
++static void draw_activation_buttons(gl_panel* p,const gl_setting_info& button,const gl_setting_info& extra){
++    gl_context* c=p->context;
++    const auto primary=static_cast<uint32_t>(button.value);
++    uint32_t chosen=static_cast<uint32_t>(extra.value);
++    if(primary>=1&&primary<=32)chosen|=1u<<(primary-1);
++    // A legacy "either" pair (GL_BUTTON_*_EITHER, odd IDs 33..39) is those two buttons; a "both" pair stays shown by
++    // its own label until the list is edited.
++    constexpr uint32_t pairs[]={(1u<<9)|(1u<<10),(1u<<7)|(1u<<8),(1u<<16)|(1u<<17),(1u<<18)|(1u<<19)};
++    if(primary>32&&primary<=40&&primary%2)chosen|=pairs[(primary-33)/2];
++    std::string preview;bool any_chosen=false;
++    if(primary>32&&primary<=40&&!(primary%2)){gl_choice legacy{};if(gl_choice_at(c,button.id,primary,&legacy)==GL_OK)preview=legacy.label;}
++    for(uint32_t n=1;n<=32;++n){
++        if(!(chosen&(1u<<(n-1))))continue;
++        any_chosen=true;gl_choice choice{};
++        // Disconnected (the row unavailable): name the saved buttons anyway, as the single-choice lists do.
++        if(gl_choice_at(c,button.id,n,&choice)!=GL_OK||(button.available&&!choice.available))continue;
++        if(!preview.empty())preview+=gl_text(c,"button.or");
++        preview+=choice.label;
++    }
++    if(preview.empty())preview=any_chosen&&button.available?gl_text(c,"unavailable"):gl_text(c,"off");
++    if(!ImGui::BeginCombo("##value",preview.c_str()))return;
++    uint32_t next=chosen;bool edited=false;
++    if(ImGui::Selectable(gl_text(c,"off"),chosen==0&&primary<=32)){next=0;edited=true;}
++    help(gl_choice_description(c,button.id,0));
++    for(uint32_t n=1;n<=32;++n){
++        gl_choice choice{};if(gl_choice_at(c,button.id,n,&choice)!=GL_OK||!choice.available)continue;
++        const uint32_t bit=1u<<(n-1);
++        ImGui::PushID(static_cast<int>(n));
++        if(ImGui::Selectable(choice.label,(chosen&bit)!=0,ImGuiSelectableFlags_NoAutoClosePopups)){next=chosen^bit;edited=true;}
++        help(gl_choice_description(c,button.id,n));
++        ImGui::PopID();
++    }
++    ImGui::EndCombo();
++    if(!edited)return;
++    // Keep the current first button while it is still chosen, so ticking another one changes only the extras.
++    uint32_t first=primary>=1&&primary<=32&&(next&(1u<<(primary-1)))?primary:0;
++    for(uint32_t n=1;n<=32&&!first;++n)if(next&(1u<<(n-1)))first=n;
++    const uint32_t rest=first?next&~(1u<<(first-1)):0;
++    int32_t result=panel_setting(p,button.id,first);
++    const int32_t second=panel_setting(p,extra.id,rest);
++    p->result=result!=GL_OK?result:second;
++}
+ static void draw_action(gl_panel* p,const gl_setting_info& action,float width=0,bool secondary=false){
+     ImGui::PushID(action.id);ImGui::BeginDisabled(!action.available);
+     if(secondary){ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(0,0,0,0));ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize,1.f);}
+@@ -306,7 +350,7 @@ void GL_CALL gl_panel_draw(gl_panel* p,float width,float height,float dpi) try {
+             gyro_profile_widgets::parent_selector(c,tab.context_id,[&](uint32_t view,uint32_t parent){p->result=panel_command(p,{gyrolib_panel_detail::Parent,nullptr,0,view,parent});});
+         ImGui::Separator();
+             const auto total=gl_menu_tab_setting_count(c,tab.id);
+-            gl_setting_info threshold{},trigger_threshold{},invert_x{},invert_y{},invert_roll{},block_long_press{};
++            gl_setting_info threshold{},trigger_threshold{},invert_x{},invert_y{},invert_roll{},block_long_press{},extra_buttons{};
+             for(uint32_t n=0;n<total;++n){gl_setting_info setting{};gl_menu_tab_setting_at(c,tab.id,n,&setting);
+                 const auto* key=base_key(setting.id);
+                 if(std::strcmp(key,"activation.stick_threshold")==0)threshold=setting;
+@@ -314,7 +358,8 @@ void GL_CALL gl_panel_draw(gl_panel* p,float width,float height,float dpi) try {
+                 if(std::strcmp(key,"gyro.invert_x")==0)invert_x=setting;
+                 if(std::strcmp(key,"gyro.invert_y")==0)invert_y=setting;
+                 if(std::strcmp(key,"gyro.invert_roll")==0)invert_roll=setting;
+-                if(std::strcmp(key,"activation.block_long_press")==0)block_long_press=setting;}
++                if(std::strcmp(key,"activation.block_long_press")==0)block_long_press=setting;
++                if(std::strcmp(key,"activation.extra_buttons")==0)extra_buttons=setting;}
+             std::vector<ImVec2> child_labels,activator_labels;
+             float label_bottom=0,parent_stem=0,activator_top=0,activator_stem=0;
+             bool activator_heading=false;
+@@ -376,23 +421,26 @@ void GL_CALL gl_panel_draw(gl_panel* p,float width,float height,float dpi) try {
+                                 ImGui::GetStyle().ItemInnerSpacing.x+ImGui::GetStyle().ItemSpacing.x+marker_width(block_long_press.id);
+                             ImGui::SetNextItemWidth(std::max(50*scale,ImGui::GetContentRegionAvail().x-reserved-15*scale-marker_width(info.id)));
+                         }
+-                        const char* preview=gl_text(c,"unavailable");
+-                        // Stable context IDs are values, never enumeration indexes.
+-                        for(uint32_t n=0;n<gl_menu_choice_count(c,info.id);++n) {
+-                            gl_choice choice{};gl_choice_at(c,info.id,n,&choice);
+-                            // Derived Custom and legacy bindings remain readable
+-                            // as current values, without becoming selectable presets.
+-                            if(choice.value==info.value){preview=!info.available||choice.available||
+-                                (std::strcmp(key,"activation.button")==0&&choice.value>32)||
+-                                (std::strcmp(key,"gyro.acceleration")==0&&choice.value==4)?choice.label:gl_text(c,"unavailable");break;}
+-                        }
+-                        if(ImGui::BeginCombo("##value",preview)) {
+-                            for(uint32_t n=0;n<gl_menu_choice_count(c,info.id);++n){gl_choice option{};gl_choice_at(c,info.id,n,&option);if(!option.available)continue;
+-                                ImGui::PushID(static_cast<int>(n));
+-                                if(ImGui::Selectable(option.label,option.value==info.value))p->result=panel_setting(p,info.id,option.value);
+-                                help(gl_choice_description(c,info.id,option.value));
+-                                ImGui::PopID();
+-                            }ImGui::EndCombo();
++                        if(std::strcmp(key,"activation.button")==0&&extra_buttons.id)draw_activation_buttons(p,info,extra_buttons);
++                        else {
++                            const char* preview=gl_text(c,"unavailable");
++                            // Stable context IDs are values, never enumeration indexes.
++                            for(uint32_t n=0;n<gl_menu_choice_count(c,info.id);++n) {
++                                gl_choice choice{};gl_choice_at(c,info.id,n,&choice);
++                                // Derived Custom and legacy bindings remain readable
++                                // as current values, without becoming selectable presets.
++                                if(choice.value==info.value){preview=!info.available||choice.available||
++                                    (std::strcmp(key,"activation.button")==0&&choice.value>32)||
++                                    (std::strcmp(key,"gyro.acceleration")==0&&choice.value==4)?choice.label:gl_text(c,"unavailable");break;}
++                            }
++                            if(ImGui::BeginCombo("##value",preview)) {
++                                for(uint32_t n=0;n<gl_menu_choice_count(c,info.id);++n){gl_choice option{};gl_choice_at(c,info.id,n,&option);if(!option.available)continue;
++                                    ImGui::PushID(static_cast<int>(n));
++                                    if(ImGui::Selectable(option.label,option.value==info.value))p->result=panel_setting(p,info.id,option.value);
++                                    help(gl_choice_description(c,info.id,option.value));
++                                    ImGui::PopID();
++                                }ImGui::EndCombo();
++                            }
+                         }
+                         mark(info.id,info.description);
+                         if(inline_threshold){
+diff --git a/src/settings.cpp b/src/settings.cpp
+index d467e00af75d02238eb620834eb3926df68324c8..7dd648943cf4138d4fda34e6f1eae90d70a35146 100644
+--- a/src/settings.cpp
++++ b/src/settings.cpp
+@@ -152,7 +152,7 @@ uint32_t GL_CALL gl_setting_advanced_group(const char* id){
+ uint32_t GL_CALL gl_setting_is_advanced(const char* id){return gl_setting_advanced_group(id)!=GL_ADVANCED_NONE;}
+ uint32_t GL_CALL gl_setting_is_activator(const char* id){
+     const int field=resolved_field(id);
+-    return (field>=Button&&field<=BlockLongPress)||field==Trigger||field==TriggerThreshold;
++    return (field>=Button&&field<=BlockLongPress)||field==Trigger||field==TriggerThreshold||field==ExtraButtons;
+ }
+ static constexpr uint32_t shared_menu_fields[]={AutoCal,UIScale,SettingCount,SettingCount+1,SettingCount+2,
+     SettingCount+3,SettingCount+4,AutoCalActiveLimit,AutoCalActiveTime,AutoCalReferenceLimit};
+@@ -272,6 +272,7 @@ int32_t GL_CALL gl_setting_at(const gl_context* c,uint32_t index,gl_setting_info
+     if(index==TemporaryInvertAxes)out->visible=out->available=hold_disable&&v[HoldInvert]!=0;
+     if(index==TrackballAxes||index==TrackballDecay)out->visible=out->available=hold_disable&&v[HoldTrackball]!=0;
+     if(index==StickEffect)out->visible=out->available=0; // retired duplicate stick policy
++    if(index==ExtraButtons)out->visible=out->available=0; // edited inside the Buttons list (activation.button)
+     const auto group=gl_setting_advanced_group(d.id);
+     if((index==SmoothThreshold&&!v[Smoothing])||
+        (group==GL_ADVANCED_ACCELERATION&&!v[Acceleration])||
+@@ -288,7 +289,8 @@ int32_t GL_CALL gl_setting_at(const gl_context* c,uint32_t index,gl_setting_info
+         const bool hold=v[Activation]==double(GL_HOLD)||v[Activation]==double(GL_HOLD_DISABLE);
+         const auto button=static_cast<unsigned>(v[Button]);
+         out->visible=camera_view&&hold&&caps.buttons&&(c->host_capabilities&GL_HOST_LONG_PRESS_BLOCKING);
+-        out->available=out->visible&&button>=1&&button<=32&&(caps.buttons&(1u<<(button-1)));
++        out->available=out->visible&&((button>=1&&button<=32&&(caps.buttons&(1u<<(button-1))))||
++            (static_cast<uint32_t>(v[ExtraButtons])&caps.buttons)!=0);
+     }
+     if(index==UIScale)out->visible=out->available=0; // legacy saved value; panels always use automatic DPI/resolution scaling
+     if(index==Enabled)out->visible=out->available=0; // compatibility alias; Activation owns Off
+diff --git a/tests/audit_features_tests.cpp b/tests/audit_features_tests.cpp
+index 581918644658e4ce5a57b1ce175cf2ff9334d5ac..86ead6e73d294953bf07375fca2a0d9de408cf84 100644
+--- a/tests/audit_features_tests.cpp
++++ b/tests/audit_features_tests.cpp
+@@ -318,8 +318,13 @@ static void all_menu_options(){
+             !std::strcmp(s.id,"gyro.sensitivity_y")?"sensitivity_y":s.id;
+         expected.insert(suffix.starts_with("calibration.")?suffix:"context.1."+suffix);
+     }
+-    for(const auto& id:expected)if(!exposed.count(id))throw std::runtime_error("Unreachable menu option: "+id);
+-    CHECK(exposed.size()==expected.size());
++    // Edited inside another row's control: the supplied panel's Buttons list writes activation.extra_buttons.
++    const std::map<std::string,std::string> composite={{"context.1.activation.extra_buttons","context.1.activation.button"}};
++    for(const auto& id:expected){
++        const auto owner=composite.find(id);
++        if(!exposed.count(owner==composite.end()?id:owner->second))throw std::runtime_error("Unreachable menu option: "+id);
++    }
++    CHECK(exposed.size()+composite.size()==expected.size());
+     // All languages must supply both a label and help for each reachable option
+     // and each selectable choice. Derived/retired choices stay nonselectable.
+     for(const char* language:{"en","fr","de","es","it","pt","ru","zh-CN"}){
+diff --git a/tests/core_tests.cpp b/tests/core_tests.cpp
+index 049d040413e4e2e8888a59f5840e9f0f94195112..ae87067b8e91f66f75d763fd2ee940d53d9e9e51 100644
+--- a/tests/core_tests.cpp
++++ b/tests/core_tests.cpp
+@@ -1191,9 +1191,79 @@ static void controller_display_reconnect(){
+     list=gyrolib_panel_detail::panel_devices(c);CHECK(std::strcmp(list[0].name,steam.name)==0);
+     CHECK(gl_disconnect_endpoint(c,steam.id)==GL_OK);CHECK(gyrolib_panel_detail::panel_devices(c).empty());
+ }
++// activation.extra_buttons: more buttons beside activation.button, any held one counts, in every button mode.
++static void extra_buttons(){
++    constexpr uint32_t a=1u,rp1=1u<<16,lp1=1u<<17,lp2=1u<<19;
++    Fixture f;f.device();f.prime();
++    f.set("context.1.gyro.activation",GL_HOLD);f.set("context.1.activation.button",1);
++    f.set("context.1.activation.extra_buttons",double(lp1|lp2));
++    CHECK(!f.tick().gyro_active);
++    for(uint32_t held:{a,lp1,lp2,lp1|lp2}){f.controls.buttons=held;CHECK(f.tick().gyro_active);}
++    f.controls.buttons=rp1;CHECK(!f.tick().gyro_active);
++    // Extra buttons alone, without a first button.
++    f.set("context.1.activation.button",0);f.controls.buttons=lp2;CHECK(f.tick().gyro_active);
++    f.controls.buttons=a;CHECK(!f.tick().gyro_active);
++    // Hold to disable: any of them stops the gyro.
++    f.set("context.1.gyro.activation",GL_HOLD_DISABLE);f.set("context.1.activation.button",1);f.controls.buttons=0;
++    CHECK(f.tick().gyro_active);f.controls.buttons=lp1;CHECK(!f.tick().gyro_active);
++    f.controls.buttons=a;CHECK(!f.tick().gyro_active);f.controls.buttons=0;CHECK(f.tick().gyro_active);
++    // Toggle: each press of any of them flips the gyro; holding two counts as one press.
++    f.set("context.1.gyro.activation",GL_TOGGLE);f.controls.buttons=0;f.tick();
++    const auto active=[&]{return f.tick().gyro_active!=0;};const bool start=active();
++    f.controls.buttons=lp2;CHECK(active()!=start);f.controls.buttons=lp2|a;CHECK(active()!=start);
++    f.controls.buttons=0;CHECK(active()!=start);f.controls.buttons=a;CHECK(active()==start);
++    f.controls.buttons=0;f.tick();
++    // A hidden row: the Buttons list edits it. Still an activator, and inherited with activation.button.
++    CHECK(!metadata(f.c,"context.1.activation.extra_buttons").visible);
++    CHECK(gl_setting_is_activator("context.1.activation.extra_buttons"));
++    CHECK(gl_choice_count("context.1.activation.extra_buttons")==0);
++    CHECK(gl_setting_set(f.c,"context.1.activation.extra_buttons",-1)==GL_INVALID);
++    CHECK(gl_setting_set(f.c,"context.1.activation.extra_buttons",4294967296.)==GL_INVALID);
++    f.set("context.1.activation.extra_buttons",4294967295.);double value=0;
++    CHECK(gl_setting_get(f.c,"context.1.activation.extra_buttons",&value)==GL_OK);near(value,4294967295.);
++    // Buttons the device lacks are left out of the effective value only.
++    Fixture g;gl_endpoint e{};e.id=1;e.physical_id=7;e.source=GL_SOURCE_SDL;e.connected=1;e.caps={a|lp1,3,3,3,3,1,1};
++    std::strcpy(e.name,"Synthetic test controller");CHECK(gl_register_endpoint(g.c,&e)==GL_OK);g.prime();
++    g.set("context.1.gyro.activation",GL_HOLD);g.set("context.1.activation.extra_buttons",double(lp1|lp2));g.tick();
++    CHECK(gl_setting_get(g.c,"context.1.activation.extra_buttons",&value)==GL_OK);near(value,double(lp1|lp2));
++    CHECK(gl_setting_get_effective(g.c,"context.1.activation.extra_buttons",&value)==GL_OK);near(value,double(lp1));
++    g.controls.buttons=lp1;CHECK(g.tick().gyro_active);
++}
++static void extra_buttons_long_press(){
++    constexpr uint32_t lp1=1u<<17;
++    Fixture f;f.device();f.prime();CHECK(gl_set_host_capabilities(f.c,GL_HOST_LONG_PRESS_BLOCKING)==GL_OK);
++    f.set("context.1.gyro.activation",GL_HOLD_DISABLE);f.set("context.1.activation.button",0);
++    f.set("context.1.activation.block_long_press",1);f.tick();
++    CHECK(!metadata(f.c,"context.1.activation.block_long_press").available);
++    CHECK(gl_filter_event(f.c,17,GL_PRESS,f.now,1,0)==GL_FORWARD);
++    CHECK(gl_filter_event(f.c,17,GL_RELEASE,f.now+100,1,0)==GL_FORWARD);
++    f.set("context.1.activation.extra_buttons",double(lp1));f.tick();
++    CHECK(metadata(f.c,"context.1.activation.block_long_press").available);
++    const auto t=f.now;
++    CHECK(gl_filter_event(f.c,17,GL_PRESS,t,1,0)==GL_SUPPRESS);
++    CHECK(gl_filter_event(f.c,17,GL_RELEASE,t+100000000,1,0)==GL_EMIT_TAP);
++}
++static void extra_buttons_persistence(){
++    const char* path="gyrolib_extra_buttons.ini";
++    {std::ofstream file(path);file<<"schema=0.2.0\ncontext.10.activation.button=1\ncontext.10.activation.extra_buttons=655360\n";}
++    Fixture before(false);before.mode(10,"Aim");before.mode(20,"Explore");
++    CHECK(gl_load_settings(before.c,path)==GL_OK);
++    CHECK(gl_set_context_parent(before.c,20,10)==GL_OK);
++    before.set("context.20.activation.button",3);before.set("context.20.activation.extra_buttons",4294967295.);
++    CHECK(gl_save_settings(before.c,path)==GL_OK);
++    Fixture loaded(false);loaded.mode(10,"Aim");loaded.mode(20,"Explore");
++    CHECK(gl_load_settings(loaded.c,path)==GL_OK);double value=0;
++    auto get=[&](const char* id){CHECK(gl_setting_get(loaded.c,id,&value)==GL_OK);return value;};
++    near(get("context.10.activation.extra_buttons"),655360);near(get("context.20.activation.extra_buttons"),4294967295.);
++    near(get("context.20.activation.button"),3);
++    // Back to the parent: both bindings together.
++    CHECK(gl_setting_inherit(loaded.c,"context.20.activation.button")==GL_OK);
++    near(get("context.20.activation.button"),1);near(get("context.20.activation.extra_buttons"),655360);
++    std::filesystem::remove(path);
++}
+ int main(){
+     unsigned failures=0;
+-    for(auto test:{controller_display_reconnect,gamepad_menu_shortcut,temporal,gains_and_spaces,activation,source_selection,calibration,noisy_calibration,manual_noisy_bias,flick,block_long_press,settings,gameplay_contexts,context_flick,steam_adapter,gyro_spaces,button_names,sensitivity_range,cursor_routing,profile_persistence,independent_profiles,no_hidden_profile,cursor_profile_metadata,activation_split,shared_toggle,automatic_persistence,motion_companions,automatic_motion_sensor,companion_activators,controller_takeover,touchpad_flick,choice_help,menu_camera_routing}){
++    for(auto test:{controller_display_reconnect,gamepad_menu_shortcut,temporal,gains_and_spaces,activation,source_selection,calibration,noisy_calibration,manual_noisy_bias,flick,block_long_press,settings,gameplay_contexts,context_flick,steam_adapter,gyro_spaces,button_names,sensitivity_range,cursor_routing,profile_persistence,independent_profiles,no_hidden_profile,cursor_profile_metadata,activation_split,shared_toggle,automatic_persistence,motion_companions,automatic_motion_sensor,companion_activators,controller_takeover,touchpad_flick,choice_help,menu_camera_routing,extra_buttons,extra_buttons_long_press,extra_buttons_persistence}){
+         try{test();}catch(const std::exception& e){std::cerr<<e.what()<<'\n';++failures;}
+     }
+     if(failures)return 1;
+diff --git a/tests/localization_catalog.inc b/tests/localization_catalog.inc
+index 35f3ef885a777cc5a544456954eacf7c9316525e..e68e5f3da221938caac9f13b04f3cdf6338521ce 100644
+--- a/tests/localization_catalog.inc
++++ b/tests/localization_catalog.inc
+@@ -31,6 +31,7 @@
+ {"de","GyroButton","TASTEN"},
+ {"de","GyroDeadzone","TOTZONE DER GYROGESCHWINDIGKEIT"},
+ {"de","GyroEnabled","GYROSKOP"},
++{"de","GyroExtraButtons","WEITERE TASTEN"},
+ {"de","GyroGripSensor","GRIFFSENSOR"},
+ {"de","GyroSpace","GYRO-BEZUGSRAUM"},
+ {"de","GyroStick","STICK"},
+@@ -212,9 +213,10 @@
+ {"de","description.FlickStickInner","Den Stick so nahe zur Mitte bringen, um eine neue Drehung zu ermöglichen."},
+ {"de","description.FlickStickOuter","Abstand zur Mitte, ab dem eine Drehung beginnt."},
+ {"de","description.FlickStyle","Anfangsdrehung, Kreisdrehung oder beides wählen."},
+-{"de","description.GyroButton","Taste zur Steuerung des Gyros."},
++{"de","description.GyroButton","Tasten zur Steuerung des Gyros. Mehrere wählbar: jede gehaltene zählt."},
+ {"de","description.GyroDeadzone","Stoppt Kamera- oder Cursorbewegungen bis einschließlich dieser Gyrogeschwindigkeit. Null deaktiviert die Totzone."},
+ {"de","description.GyroEnabled","Steuere Kamera oder Cursor, indem du den Controller drehst."},
++{"de","description.GyroExtraButtons","Weitere Tasten zur Steuerung des Gyros, in der Tastenliste gewählt."},
+ {"de","description.GyroGripSensor","Steuere das Gyro durch Berühren des Griffs."},
+ {"de","description.GyroSpace","Controllerbewegungen, die die Kamera drehen."},
+ {"de","description.GyroStick","Steuere das Gyro durch Neigen des Sticks."},
+@@ -381,6 +383,7 @@
+ {"en","GyroButton","BUTTONS"},
+ {"en","GyroDeadzone","GYRO SPEED DEADZONE"},
+ {"en","GyroEnabled","GYROSCOPE"},
++{"en","GyroExtraButtons","MORE BUTTONS"},
+ {"en","GyroGripSensor","GRIP SENSOR"},
+ {"en","GyroSpace","GYRO SPACE"},
+ {"en","GyroStick","STICK"},
+@@ -562,9 +565,10 @@
+ {"en","description.FlickStickInner","Return this close to the centre to allow another pivot."},
+ {"en","description.FlickStickOuter","Distance from the centre needed to start a pivot."},
+ {"en","description.FlickStyle","Choose an initial pivot, circular turning, or both."},
+-{"en","description.GyroButton","Button used to control the gyro."},
++{"en","description.GyroButton","Buttons that control the gyro. Pick several: holding any of them counts."},
+ {"en","description.GyroDeadzone","Stops camera or cursor movement at or below this gyro speed. Zero disables the deadzone."},
+ {"en","description.GyroEnabled","Control the camera or cursor by turning the controller."},
++{"en","description.GyroExtraButtons","More buttons that control the gyro, chosen in the Buttons list."},
+ {"en","description.GyroGripSensor","Control the gyro by touching the grip."},
+ {"en","description.GyroSpace","Which controller movements turn the camera."},
+ {"en","description.GyroStick","Control the gyro by tilting the stick."},
+@@ -731,6 +735,7 @@
+ {"es","GyroButton","BOTONES"},
+ {"es","GyroDeadzone","ZONA MUERTA DE VELOCIDAD DEL GIROSCOPIO"},
+ {"es","GyroEnabled","GIROSCOPIO"},
++{"es","GyroExtraButtons","MÁS BOTONES"},
+ {"es","GyroGripSensor","SENSOR DE AGARRE"},
+ {"es","GyroSpace","ESPACIO DEL GIROSCOPIO"},
+ {"es","GyroStick","STICK"},
+@@ -912,9 +917,10 @@
+ {"es","description.FlickStickInner","Acerca el stick al centro hasta esta distancia para permitir otro giro."},
+ {"es","description.FlickStickOuter","Distancia del centro necesaria para iniciar un giro."},
+ {"es","description.FlickStyle","Elige giro inicial, rotación circular o ambos."},
+-{"es","description.GyroButton","Botón que controla el giroscopio."},
++{"es","description.GyroButton","Botones que controlan el giroscopio. Puedes elegir varios: cualquiera de ellos sirve."},
+ {"es","description.GyroDeadzone","Detiene la cámara o el cursor si la velocidad del giroscopio no supera este valor. Cero desactiva la zona muerta."},
+ {"es","description.GyroEnabled","Controla la cámara o el cursor girando el mando."},
++{"es","description.GyroExtraButtons","Más botones que controlan el giroscopio, elegidos en la lista de botones."},
+ {"es","description.GyroGripSensor","Controla el giroscopio tocando la empuñadura."},
+ {"es","description.GyroSpace","Movimientos del mando que orientan la cámara."},
+ {"es","description.GyroStick","Controla el giroscopio inclinando el stick."},
+@@ -1081,6 +1087,7 @@
+ {"fr","GyroButton","BOUTONS"},
+ {"fr","GyroDeadzone","ZONE MORTE DE VITESSE GYRO"},
+ {"fr","GyroEnabled","GYROSCOPE"},
++{"fr","GyroExtraButtons","AUTRES BOUTONS"},
+ {"fr","GyroGripSensor","CAPTEUR DE POIGNÉE"},
+ {"fr","GyroSpace","REPÈRE DU GYROSCOPE"},
+ {"fr","GyroStick","STICK"},
+@@ -1262,9 +1269,10 @@
+ {"fr","description.FlickStickInner","Ramenez le stick près du centre pour permettre un nouveau pivot."},
+ {"fr","description.FlickStickOuter","Distance du centre nécessaire pour commencer un pivot."},
+ {"fr","description.FlickStyle","Choisissez le pivot initial, la rotation circulaire ou les deux."},
+-{"fr","description.GyroButton","Bouton utilisé pour contrôler le gyro."},
++{"fr","description.GyroButton","Boutons qui contrôlent le gyro. Vous pouvez en choisir plusieurs : n'importe lequel suffit."},
+ {"fr","description.GyroDeadzone","Bloque les mouvements de caméra ou de curseur à cette vitesse gyro ou en dessous. Zéro désactive la zone morte."},
+ {"fr","description.GyroEnabled","Contrôlez la caméra ou le curseur en tournant la manette."},
++{"fr","description.GyroExtraButtons","Autres boutons qui contrôlent le gyro, choisis dans la liste des boutons."},
+ {"fr","description.GyroGripSensor","Contrôlez le gyro en touchant la poignée."},
+ {"fr","description.GyroSpace","Mouvements de la manette utilisés pour orienter la caméra."},
+ {"fr","description.GyroStick","Contrôlez le gyro en inclinant le stick."},
+@@ -1431,6 +1439,7 @@
+ {"it","GyroButton","PULSANTI"},
+ {"it","GyroDeadzone","ZONA MORTA DELLA VELOCITÀ DEL GIROSCOPIO"},
+ {"it","GyroEnabled","GIROSCOPIO"},
++{"it","GyroExtraButtons","ALTRI PULSANTI"},
+ {"it","GyroGripSensor","SENSORE IMPUGNATURA"},
+ {"it","GyroSpace","SPAZIO DEL GIROSCOPIO"},
+ {"it","GyroStick","STICK"},
+@@ -1612,9 +1621,10 @@
+ {"it","description.FlickStickInner","Riporta lo stick a questa distanza dal centro per consentire un nuovo scatto."},
+ {"it","description.FlickStickOuter","Distanza dal centro necessaria per iniziare uno scatto."},
+ {"it","description.FlickStyle","Scegli scatto iniziale, rotazione circolare o entrambi."},
+-{"it","description.GyroButton","Pulsante che controlla il giroscopio."},
++{"it","description.GyroButton","Pulsanti che controllano il giroscopio. Puoi sceglierne più di uno: basta uno qualsiasi."},
+ {"it","description.GyroDeadzone","Ferma la fotocamera o il cursore a questa velocità del giroscopio o al di sotto. Zero disattiva la zona morta."},
+ {"it","description.GyroEnabled","Controlla la visuale o il cursore ruotando il controller."},
++{"it","description.GyroExtraButtons","Altri pulsanti che controllano il giroscopio, scelti nell'elenco dei pulsanti."},
+ {"it","description.GyroGripSensor","Controlla il giroscopio toccando l'impugnatura."},
+ {"it","description.GyroSpace","Movimenti del controller che orientano la visuale."},
+ {"it","description.GyroStick","Controlla il giroscopio inclinando lo stick."},
+@@ -1781,6 +1791,7 @@
+ {"pt","GyroButton","BOTÕES"},
+ {"pt","GyroDeadzone","ZONA MORTA DA VELOCIDADE DO GIROSCÓPIO"},
+ {"pt","GyroEnabled","GIROSCÓPIO"},
++{"pt","GyroExtraButtons","MAIS BOTÕES"},
+ {"pt","GyroGripSensor","SENSOR DE EMPUNHADURA"},
+ {"pt","GyroSpace","ESPAÇO DO GIROSCÓPIO"},
+ {"pt","GyroStick","ANALÓGICO"},
+@@ -1962,9 +1973,10 @@
+ {"pt","description.FlickStickInner","Traga o analógico a esta distância do centro para permitir outro giro."},
+ {"pt","description.FlickStickOuter","Distância do centro necessária para iniciar um giro."},
+ {"pt","description.FlickStyle","Escolha giro inicial, rotação circular ou ambos."},
+-{"pt","description.GyroButton","Botão usado para controlar o giroscópio."},
++{"pt","description.GyroButton","Botões usados para controlar o giroscópio. Podes escolher vários: qualquer um deles serve."},
+ {"pt","description.GyroDeadzone","Para a câmera ou o cursor nesta velocidade do giroscópio ou abaixo dela. Zero desativa a zona morta."},
+ {"pt","description.GyroEnabled","Controle a câmera ou o cursor girando o controle."},
++{"pt","description.GyroExtraButtons","Mais botões que controlam o giroscópio, escolhidos na lista de botões."},
+ {"pt","description.GyroGripSensor","Controle o giroscópio tocando na empunhadura."},
+ {"pt","description.GyroSpace","Movimentos do controle que orientam a câmera."},
+ {"pt","description.GyroStick","Controle o giroscópio inclinando o analógico."},
+@@ -2131,6 +2143,7 @@
+ {"ru","GyroButton","КНОПКИ"},
+ {"ru","GyroDeadzone","МЁРТВАЯ ЗОНА ПО СКОРОСТИ"},
+ {"ru","GyroEnabled","ГИРОСКОП"},
++{"ru","GyroExtraButtons","ДОПОЛНИТЕЛЬНЫЕ КНОПКИ"},
+ {"ru","GyroGripSensor","СЕНСОР РУКОЯТКИ"},
+ {"ru","GyroSpace","ПРОСТРАНСТВО ГИРОСКОПА"},
+ {"ru","GyroStick","СТИК"},
+@@ -2312,9 +2325,10 @@
+ {"ru","description.FlickStickInner","Насколько близко к центру нужно вернуть стик, чтобы развернуться снова."},
+ {"ru","description.FlickStickOuter","Расстояние от центра, нужное для начала разворота."},
+ {"ru","description.FlickStyle","Выберите начальный разворот, круговой поворот или оба варианта."},
+-{"ru","description.GyroButton","Кнопка управления гироскопом."},
++{"ru","description.GyroButton","Кнопки управления гироскопом. Можно выбрать несколько: подойдёт любая из них."},
+ {"ru","description.GyroDeadzone","Останавливает камеру или курсор при этой скорости гироскопа и ниже. Ноль отключает мёртвую зону."},
+ {"ru","description.GyroEnabled","Управляйте камерой или курсором, поворачивая контроллер."},
++{"ru","description.GyroExtraButtons","Дополнительные кнопки управления гироскопом, выбранные в списке кнопок."},
+ {"ru","description.GyroGripSensor","Управляйте гироскопом касанием рукоятки."},
+ {"ru","description.GyroSpace","Какие движения контроллера поворачивают камеру."},
+ {"ru","description.GyroStick","Управляйте гироскопом, отклоняя стик."},
+@@ -2481,6 +2495,7 @@
+ {"zh-CN","GyroButton","按键"},
+ {"zh-CN","GyroDeadzone","陀螺仪速度死区"},
+ {"zh-CN","GyroEnabled","陀螺仪"},
++{"zh-CN","GyroExtraButtons","更多按键"},
+ {"zh-CN","GyroGripSensor","握把触摸感应"},
+ {"zh-CN","GyroSpace","陀螺仪空间"},
+ {"zh-CN","GyroStick","摇杆"},
+@@ -2662,9 +2677,10 @@
+ {"zh-CN","description.FlickStickInner","摇杆回到离中心这么近时，才能再次转身。"},
+ {"zh-CN","description.FlickStickOuter","开始转身所需的离中心距离。"},
+ {"zh-CN","description.FlickStyle","选择初始转身、画圈转动，或两者兼用。"},
+-{"zh-CN","description.GyroButton","用来控制陀螺仪的按键。"},
++{"zh-CN","description.GyroButton","用来控制陀螺仪的按键。可选多个：按住任意一个即可。"},
+ {"zh-CN","description.GyroDeadzone","陀螺仪速度不高于此值时，视角或光标不移动。设为 0 则关闭死区。"},
+ {"zh-CN","description.GyroEnabled","转动手柄来控制视角或光标。"},
++{"zh-CN","description.GyroExtraButtons","在按键列表中选择的其他陀螺仪控制按键。"},
+ {"zh-CN","description.GyroGripSensor","触摸握把来控制陀螺仪。"},
+ {"zh-CN","description.GyroSpace","手柄的哪些动作会转动视角。"},
+ {"zh-CN","description.GyroStick","推动摇杆来控制陀螺仪。"},
+diff --git a/tests/sdk_audit_loop_tests.cpp b/tests/sdk_audit_loop_tests.cpp
+index a6d0800547b13882eebba977502d0d799f22e37f..78b9f9a3b913bee77783285a7b2ff0386d4bf4f2 100644
+--- a/tests/sdk_audit_loop_tests.cpp
++++ b/tests/sdk_audit_loop_tests.cpp
+@@ -114,7 +114,8 @@ static void persistence(){
+             const auto k=key(view,field);
+             try{
+                 if(action<7){
+-                    double value=field.min+(next()%(1+unsigned(std::llround((field.max-field.min)/field.step))))*field.step;
++                    // 64-bit: a full 32-bit range (activation.extra_buttons) has 2^32 steps.
++                    double value=field.min+double(next()%(1+uint64_t(std::llround((field.max-field.min)/field.step))))*field.step;
+                     value=std::clamp(value,field.min,field.max);
+                     if(field.suffix=="gyro.activation"){const double choices[]={GL_ALWAYS,GL_HOLD,GL_TOGGLE,GL_HOLD_DISABLE,GL_GYRO_OFF};value=choices[next()%5];}
+                     if(field.suffix=="flick.mode"){const double choices[]={GL_FLICK_OFF,GL_FLICK_ON,GL_FLICK_TOUCHPAD,GL_FLICK_BOTH};value=choices[next()%4];}
